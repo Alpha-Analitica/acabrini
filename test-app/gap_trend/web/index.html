@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gap + weekly trend</title>
+<meta name="claude:search" content="A trading signal tester for a gap plus weekly trend strategy. Pick a ticker, a date and a gap threshold to see the opening gap, the three weekly average open prices, the chart and whether the rule opens a long, a short or no trade. Includes a history of signals per date and a positions table. Styled like an engineering datasheet with a cobalt title strip.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0b0b,#eef1f8);--mut:light-dark(#5b6170,#9aa3b8);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d9def0,#262e48);--co:#1240e0;--w1:light-dark(#1240e0,#6b8cff);--w2:light-dark(#00866b,#2fd1aa);--w3:light-dark(#d4561c,#ff8a4f);--long:light-dark(#0a7a2a,#3ddc6c);--short:light-dark(#c42b2b,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h2{font-size:18px;margin:0 0 10px}
+main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--mut);font-size:13px}th:first-child,td:first-child{text-align:left}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--co);color:#fff}
+header>div{max-width:1240px;margin:0 auto;padding:22px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(30px,5vw,46px)}
+header p{margin:6px 0 0;color:#d5ddff;font-size:15px}
+#mode{background:#fff;color:#0b2a9a;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:500}
+</style>
+<header><div><div><h1>Gap + weekly trend</h1><p>Open gap vs yesterday's close, confirmed by 3 weekly average opens</p></div><span id="mode">Loading…</span></div></header>
+
+<main>
+<style>
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;background:var(--zone);padding:16px;margin:20px 0}
+.ctl label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+select,input{width:100%;font:inherit;font-size:16px}
+select,#tk{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#tk{text-transform:uppercase}
+input[type=range]{height:44px;accent-color:var(--co)}
+:focus-visible{outline:3px solid var(--co);outline-offset:2px}
+#err{display:none;background:light-dark(#fdeaea,#3a1616);color:var(--short);padding:12px 16px;margin-bottom:16px}
+</style>
+<section class="ctl">
+<div><label for="tk">Ticker (type to search)</label><input id="tk" list="tkl" autocomplete="off" spellcheck="false" placeholder="AA"><datalist id="tkl"></datalist></div>
+<div><label for="dt">Evaluation date (today = newest)</label><select id="dt"></select></div>
+<div><label for="th">Gap threshold: <b id="thv">±2%</b></label><input id="th" type="range" min="0.5" max="5" step="0.5" value="2"></div>
+</section>
+<div id="err" role="alert"></div>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:16px;margin-bottom:28px}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.act{padding:20px;border:2px solid var(--line);display:flex;flex-direction:column;gap:8px;justify-content:center}
+.act .big{font-size:clamp(36px,6vw,52px)}
+.act.LONG{border-color:var(--long)}.act.LONG .big{color:var(--long)}
+.act.SHORT{border-color:var(--short)}.act.SHORT .big{color:var(--short)}
+#why{color:var(--mut);margin:0}
+.btn{height:44px;padding:0 16px;font:inherit;font-weight:500;border-radius:6px;border:0;background:var(--co);color:#fff;cursor:pointer;align-self:start}
+#recmsg{font-size:13px;color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.kpis div{background:var(--bg);padding:14px 16px}
+.kpis span{display:block;font-size:13px;color:var(--mut)}
+.kpis b{font-family:"Space Grotesk",sans-serif;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpis small{display:block;font-size:13px;color:var(--mut)}
+</style>
+<section class="hero">
+<div class="act" id="act"><span style="font-size:13px;color:var(--mut)" id="actd">Decision</span><span class="big" id="actv">—</span><p id="why"></p><button class="btn" id="rec" hidden>Record position</button><span id="recmsg"></span></div>
+<div class="kpis">
+<div><span>Open today</span><b id="k1">—</b><small id="k1d"></small></div>
+<div><span>Adj. close yesterday</span><b id="k2">—</b><small id="k2d"></small></div>
+<div><span>Gap = open ÷ close − 1</span><b id="k3">—</b><small id="k3d"></small></div>
+<div><span>Weekly trend</span><b id="k4">—</b><small id="k4d"></small></div>
+</div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;margin-bottom:32px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.chart{position:relative;height:300px}
+.wk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.wk div{padding:10px 12px;background:var(--zone);border-top:4px solid}
+.wk span{display:block;font-size:13px;color:var(--mut)}.wk b{font-size:22px;font-family:"Space Grotesk",sans-serif}
+tr.w1 td:first-child{box-shadow:inset 4px 0 var(--w1)}tr.w2 td:first-child{box-shadow:inset 4px 0 var(--w2)}tr.w3 td:first-child{box-shadow:inset 4px 0 var(--w3)}
+td.mk{background:var(--zone);font-weight:600}
+</style>
+<section class="two">
+<div><h2>Daily open and weekly averages</h2><div class="chart"><canvas id="ch" role="img" aria-label="Daily open price over the last 15 trading days with the average of each 5-day week"></canvas></div>
+<div class="wk"><div style="border-color:var(--w3)"><span>W3 · days 11-15</span><b id="a3">—</b></div><div style="border-color:var(--w2)"><span>W2 · days 6-10</span><b id="a2">—</b></div><div style="border-color:var(--w1)"><span>W1 · days 1-5</span><b id="a1">—</b></div></div></div>
+<div><h2>The 15 days used</h2><div class="scroll"><table><thead><tr><th>#</th><th>Date</th><th>Open</th><th>Adj. close</th><th>Week</th></tr></thead><tbody id="bars"></tbody></table></div></div>
+</section>
+
+<section style="margin-bottom:32px"><h2>Signal history <span style="font-weight:400;font-size:14px;color:var(--mut)">· every date with 15 days of data, click a row to open it</span></h2>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Open</th><th>Prev adj. close</th><th>Gap</th><th>W3</th><th>W2</th><th>W1</th><th>Trend</th><th>Action</th></tr></thead><tbody id="hist"></tbody></table></div></section>
+
+<section><h2>Recorded positions</h2><div class="scroll"><table><thead><tr><th>Id</th><th>Ticker</th><th>Date</th><th>Side</th><th>Qty</th><th>Entry</th><th>Gap</th><th>Status</th></tr></thead><tbody id="pos"></tbody></table></div>
+<p id="note" style="font-size:13px;color:var(--mut)"></p></section>
+</main>
+
+<script src="chart.umd.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const px = v => Number(v).toFixed(2);
+const pc = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
+const json = async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+const api = window.DEMO_API || {
+  get: p => fetch(p).then(json),
+  post: (p, b) => fetch(p, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).then(json)
+};
+const css = n => { const e = document.createElement('i'); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+let chart, cur, simulated = [], tickers = new Set();
+
+const th = () => +$('th').value / 100;
+const err = m => { $('err').style.display = m ? 'block' : 'none'; $('err').textContent = m || ''; };
+
+async function loadInfo() {
+  const i = await api.get('/api/info');
+  simulated = i.simulated;
+  $('mode').textContent = i.label;
+  tickers = new Set(i.tickers);
+  $('tkl').innerHTML = i.tickers.map(t => `<option value="${esc(t)}">${simulated.includes(t) ? 'simulated' : ''}</option>`).join('');
+  $('tk').value = tickers.has('AA') ? 'AA' : i.tickers[0] || '';
+  $('note').textContent = i.mode === 'demo' ? 'Demo mode: AA uses real rows copied from Staging.Massive_ticker_aggs_api; SIM_UP and SIM_DOWN are simulated to show a long and a short. Recorded positions are kept in memory only.' : 'Positions are stored in dbo.Strategy_Positions.';
+}
+
+async function loadHistory(keepDate) {
+  const h = await api.get(`/api/history?ticker=${encodeURIComponent($('tk').value)}&threshold=${th()}`);
+  const prev = keepDate && $('dt').value;
+  $('dt').innerHTML = h.map(s => `<option>${esc(s.signal_date)}</option>`).join('');
+  if (prev && h.some(s => s.signal_date === prev)) $('dt').value = prev;
+  $('hist').innerHTML = h.map(s => `<tr data-d="${esc(s.signal_date)}" style="cursor:pointer"><td>${esc(s.signal_date)}</td><td>${px(s.today_open)}</td><td>${px(s.prev_adjusted_close)}</td><td>${pc(s.gap_pct)}</td><td>${px(s.window_averages[2])}</td><td>${px(s.window_averages[1])}</td><td>${px(s.window_averages[0])}</td><td>${esc(s.trend)}</td><td style="font-weight:600;color:${s.action === 'LONG' ? 'var(--long)' : s.action === 'SHORT' ? 'var(--short)' : 'inherit'}">${esc(s.action)}</td></tr>`).join('');
+}
+
+async function evaluateNow() {
+  const s = await api.get(`/api/evaluate?ticker=${encodeURIComponent($('tk').value)}&as_of=${$('dt').value}&threshold=${th()}`);
+  cur = s;
+  const [a1, a2, a3] = s.window_averages, b = s.bars;
+  $('act').className = 'act ' + s.action.replace(' ', '');
+  $('actd').textContent = `${s.ticker} · ${s.signal_date}`;
+  $('actv').textContent = s.action === 'NO TRADE' ? 'No trade' : `${s.action} ${s.quantity}`;
+  $('why').textContent = s.reason;
+  $('rec').hidden = s.action === 'NO TRADE'; $('recmsg').textContent = '';
+  $('k1').textContent = px(s.today_open); $('k1d').textContent = b[0].date;
+  $('k2').textContent = px(s.prev_adjusted_close); $('k2d').textContent = b[1].date;
+  $('k3').textContent = pc(s.gap_pct); $('k3').style.color = Math.abs(s.gap_pct) >= th() ? (s.gap_pct > 0 ? 'var(--long)' : 'var(--short)') : '';
+  $('k3d').textContent = Math.abs(s.gap_pct) >= th() ? `Beyond ±${(th() * 100).toFixed(1)}%` : `Inside ±${(th() * 100).toFixed(1)}%`;
+  $('k4').textContent = s.trend;
+  $('k4d').textContent = s.trend === 'UP' ? 'W3 < W2 < W1' : s.trend === 'DOWN' ? 'W3 > W2 > W1' : 'Not a clean staircase';
+  $('a1').textContent = px(a1); $('a2').textContent = px(a2); $('a3').textContent = px(a3);
+  $('bars').innerHTML = b.map((r, i) => { const w = i < 5 ? 1 : i < 10 ? 2 : 3; return `<tr class="w${w}"><td>${i + 1}</td><td>${esc(r.date)}</td><td class="${i === 0 ? 'mk' : ''}">${px(r.open)}</td><td class="${i === 1 ? 'mk' : ''}">${px(r.adjusted_close)}</td><td>W${w}</td></tr>`; }).join('');
+  drawChart(b, [a1, a2, a3]);
+}
+
+function drawChart(b, A) {
+  if (!window.Chart) return;
+  const r = [...b].reverse(), labels = r.map(x => x.date.slice(5)), seg = (f, t, v) => labels.map((_, i) => i >= f && i <= t ? v : null);
+  const ink = css('--mut') || '#666', grid = css('--line') || '#ddd';
+  const data = {labels, datasets: [
+    {label: 'Daily open', data: r.map(x => x.open), borderColor: ink, borderWidth: 1.5, pointRadius: 3, pointBackgroundColor: ink},
+    {label: 'W3 avg', data: seg(0, 4, A[2]), borderColor: css('--w3'), borderWidth: 4, pointRadius: 0},
+    {label: 'W2 avg', data: seg(5, 9, A[1]), borderColor: css('--w2'), borderWidth: 4, pointRadius: 0},
+    {label: 'W1 avg', data: seg(10, 14, A[0]), borderColor: css('--w1'), borderWidth: 4, pointRadius: 0}]};
+  if (chart) { chart.data = data; chart.update(); return; }
+  chart = new Chart($('ch'), {type: 'line', data, options: {responsive: true, maintainAspectRatio: false, animation: {duration: 300},
+    plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => c.dataset.label + ': ' + px(c.parsed.y)}}},
+    scales: {x: {grid: {display: false}, ticks: {color: ink, autoSkip: false, maxRotation: 45}}, y: {grid: {color: grid}, ticks: {color: ink}}}}});
+}
+
+async function loadPositions() {
+  const res = await api.get('/api/positions'), p = res.rows;
+  if (!res.table_exists) { $('pos').innerHTML = '<tr><td colspan="8" style="text-align:left;color:var(--mut)">Table dbo.Strategy_Positions does not exist yet. Run sql/01_create_strategy_positions.sql once to enable Record position.</td></tr>'; return; }
+  $('pos').innerHTML = p.length ? p.map(x => `<tr><td>${esc(x.position_id)}</td><td>${esc(x.ticker)}</td><td>${esc(String(x.signal_date).slice(0, 10))}</td><td style="font-weight:600;color:${x.side === 'LONG' ? 'var(--long)' : 'var(--short)'}">${esc(x.side)}</td><td>${esc(x.quantity)}</td><td>${px(x.entry_price)}</td><td>${pc(x.gap_pct)}</td><td>${esc(x.status)}</td></tr>`).join('') : '<tr><td colspan="8" style="text-align:left;color:var(--mut)">No positions yet. Open a LONG or SHORT signal and press Record position.</td></tr>';
+}
+
+const run = f => async (...a) => { try { err(''); await f(...a); } catch (e) { err('Could not load data: ' + e.message); } };
+const refresh = run(async keep => { await loadHistory(keep); await evaluateNow(); });
+
+$('tk').addEventListener('change', () => {
+  const t = $('tk').value.trim().toUpperCase(); $('tk').value = t;
+  if (!tickers.has(t)) { err(`Ticker "${t}" is not in Staging.Massive_ticker_aggs_api.`); return; }
+  refresh(false);
+});
+$('dt').addEventListener('change', run(evaluateNow));
+$('th').addEventListener('input', () => { $('thv').textContent = '±' + (+$('th').value).toFixed(1).replace('.0', '') + '%'; refresh(true); });
+$('hist').addEventListener('click', run(async e => { const tr = e.target.closest('tr[data-d]'); if (!tr) return; $('dt').value = tr.dataset.d; await evaluateNow(); scrollTo({top: 0, behavior: 'smooth'}); }));
+$('rec').addEventListener('click', run(async () => {
+  const r = await api.post('/api/positions', {ticker: cur.ticker, as_of: cur.signal_date, threshold: th()});
+  $('recmsg').textContent = r.message; await loadPositions();
+}));
+
+run(async () => { await loadInfo(); await refresh(false); await loadPositions(); })();
+}
+</script>
+</body>
+</html>
